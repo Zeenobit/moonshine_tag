@@ -1,8 +1,33 @@
+use std::borrow::Cow;
+
 use bevy_reflect::Reflect;
 use itertools::Itertools;
 
-use crate::{Tag, ANY, NONE};
+use crate::Tag;
 
+const ANY: Tag = Tag::new("*");
+
+const NONE: Tag = Tag::new("");
+
+/// A hierarchical sequence of up to `N` [`Tag`] segments, loosely inspired by [Unreal Gameplay Tags].
+///
+/// Each segment of a path is a [`Tag`]. Unused trailing segments are empty. Segments do not have to be unique.
+///
+/// When used as a pattern (see [`matches`](TagPath::matches) and [`matches_exact`](TagPath::matches_exact)),
+/// a `*` segment matches any non-empty segment.
+///
+/// # Example
+/// ```rust
+/// use moonshine_tag::prelude::*;
+///
+/// let path = TagPath::<3>::from_str("A.B.C");
+///
+/// assert!(path.matches(&"A".into()));
+/// assert!(path.matches(&"A.*.C".into()));
+/// assert!(!path.matches(&"B".into()));
+/// ```
+///
+/// [Unreal Gameplay Tags]: https://dev.epicgames.com/documentation/unreal-engine/using-gameplay-tags-in-unreal-engine
 #[derive(Clone, Debug, Hash, PartialEq, Eq, Reflect)]
 #[reflect(Hash, PartialEq)]
 pub struct TagPath<const N: usize>([Tag; N]);
@@ -13,7 +38,20 @@ impl<const N: usize> Default for TagPath<N> {
     }
 }
 
+impl<const N: usize> From<&str> for TagPath<N> {
+    fn from(value: &str) -> Self {
+        Self::from_str(value)
+    }
+}
+
+impl<const N: usize> From<String> for TagPath<N> {
+    fn from(value: String) -> Self {
+        Self::from_str(&value)
+    }
+}
+
 impl<const N: usize> TagPath<N> {
+    // TODO: Proper error handling
     pub fn from_str(path: &str) -> Self {
         let mut tokens = path.split(".");
         let mut tags = [NONE; N];
@@ -25,6 +63,11 @@ impl<const N: usize> TagPath<N> {
             }
         }
         assert!(tokens.next().is_none());
+        Self::from_tags(tags)
+    }
+
+    // TODO: Handle leading NONE segments
+    pub fn from_tags(tags: [Tag; N]) -> Self {
         Self(tags)
     }
 
@@ -40,10 +83,6 @@ impl<const N: usize> TagPath<N> {
         true
     }
 
-    pub fn matches_str(&self, pattern: &str) -> bool {
-        self.matches(&TagPath::from_str(pattern))
-    }
-
     pub fn matches_exact(&self, pattern: &TagPath<N>) -> bool {
         self.0.iter().zip(&pattern.0).all(|(&v, &p)| match p {
             ANY => v != NONE,
@@ -51,12 +90,17 @@ impl<const N: usize> TagPath<N> {
         })
     }
 
-    pub fn matches_exact_str(&self, pattern: &str) -> bool {
-        self.matches_exact(&TagPath::from_str(pattern))
-    }
-
     pub fn pretty_name(&self) -> String {
-        self.0.iter().map(|tag| tag.pretty_name()).join(".")
+        self.0
+            .iter()
+            .filter_map(|tag| -> Option<Cow<'static, str>> {
+                match *tag {
+                    NONE => None,
+                    ANY => Some("*".into()),
+                    t => Some(t.pretty_name()),
+                }
+            })
+            .join(".")
     }
 }
 
@@ -67,7 +111,26 @@ mod tests {
     use super::*;
 
     tags! {
-        A, B, C
+        A, B, C, D
+    }
+
+    #[test]
+    fn path_pretty_name() {
+        assert_eq!(TagPath::<4>::from_str("A").pretty_name(), "A");
+        assert_eq!(TagPath::<4>::from_str("A.").pretty_name(), "A");
+        assert_eq!(TagPath::<4>::from_str("A..").pretty_name(), "A");
+        assert_eq!(TagPath::<4>::from_str("A...").pretty_name(), "A");
+        assert_eq!(TagPath::<4>::from_str("A.B").pretty_name(), "A.B");
+        assert_eq!(TagPath::<4>::from_str("A.B.").pretty_name(), "A.B");
+        assert_eq!(TagPath::<4>::from_str("A.B..").pretty_name(), "A.B");
+        assert_eq!(TagPath::<4>::from_str("A.B.C").pretty_name(), "A.B.C");
+        assert_eq!(TagPath::<4>::from_str("A.B.C.").pretty_name(), "A.B.C");
+        assert_eq!(TagPath::<4>::from_str("A.B.C.D").pretty_name(), "A.B.C.D");
+
+        assert_eq!(TagPath::<4>::from_str("*").pretty_name(), "*");
+        assert_eq!(TagPath::<4>::from_str("*.").pretty_name(), "*");
+        assert_eq!(TagPath::<4>::from_str("*.B").pretty_name(), "*.B");
+        assert_eq!(TagPath::<4>::from_str("A.B.*").pretty_name(), "A.B.*");
     }
 
     #[test]

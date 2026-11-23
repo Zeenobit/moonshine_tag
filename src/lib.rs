@@ -102,9 +102,6 @@ macro_rules! tags {
 #[reflect(Hash, PartialEq)]
 pub struct Tag(u64);
 
-pub const ANY: Tag = Tag::new("*");
-pub const NONE: Tag = Tag::new("");
-
 impl Tag {
     /// Creates a new tag from a string key.
     ///
@@ -199,12 +196,6 @@ impl fmt::Debug for Tag {
 impl Hash for Tag {
     fn hash<H: Hasher>(&self, state: &mut H) {
         state.write_u64(self.0)
-    }
-}
-
-impl FromWorld for Tag {
-    fn from_world(_: &mut World) -> Self {
-        NONE
     }
 }
 
