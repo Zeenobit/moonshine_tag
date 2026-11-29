@@ -102,6 +102,10 @@ impl<const N: usize> TagPath<N> {
         })
     }
 
+    pub fn is_pattern(&self) -> bool {
+        self.0.iter().any(|t| *t == ANY)
+    }
+
     pub fn pretty_name(&self) -> String {
         self.0
             .iter()
