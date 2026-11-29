@@ -28,7 +28,7 @@ const NONE: Tag = Tag::new("");
 /// ```
 ///
 /// [Unreal Gameplay Tags]: https://dev.epicgames.com/documentation/unreal-engine/using-gameplay-tags-in-unreal-engine
-#[derive(Clone, Debug, Hash, PartialEq, Eq, Reflect)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Reflect)]
 #[reflect(Hash, PartialEq)]
 pub struct TagPath<const N: usize>([Tag; N]);
 
