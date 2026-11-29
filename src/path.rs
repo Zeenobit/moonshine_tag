@@ -62,12 +62,24 @@ impl<const N: usize> TagPath<N> {
                 break;
             }
         }
+
         assert!(tokens.next().is_none());
+
         Self::from_tags(tags)
     }
 
-    // TODO: Handle leading NONE segments
-    pub fn from_tags(tags: [Tag; N]) -> Self {
+    pub const fn from_tags<const M: usize>(prefix: [Tag; M]) -> Self {
+        assert!(M <= N);
+
+        let mut tags = [NONE; N];
+        let mut i = 0;
+
+        // TODO: Handle `NONE` gaps
+        while i < M {
+            tags[i] = prefix[i];
+            i += 1;
+        }
+
         Self(tags)
     }
 
