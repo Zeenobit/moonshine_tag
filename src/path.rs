@@ -3,11 +3,7 @@ use std::borrow::Cow;
 use bevy_reflect::Reflect;
 use itertools::Itertools;
 
-use crate::Tag;
-
-const ANY: Tag = Tag::new("*");
-
-const NONE: Tag = Tag::new("");
+use crate::{Tag, TagNames, ANY, EMPTY};
 
 /// A hierarchical sequence of up to `N` [`Tag`] segments, loosely inspired by [Unreal Gameplay Tags].
 ///
@@ -34,7 +30,7 @@ pub struct TagPath<const N: usize>([Tag; N]);
 
 impl<const N: usize> Default for TagPath<N> {
     fn default() -> Self {
-        Self([NONE; N])
+        Self([EMPTY; N])
     }
 }
 
@@ -59,43 +55,49 @@ impl<const N: usize> AsRef<TagPattern<N>> for TagPath<N> {
 
 impl<const N: usize> TagPath<N> {
     // TODO: Proper error handling
-    pub fn from_str(path: &str) -> Self {
-        // TODO: Register tag names in global meta data
-        Self::from_tags(parse::<N>(path))
+    pub fn from_str(str: &str) -> Self {
+        Self::from_tags(parse::<N>(str))
     }
 
     pub const fn from_tags<const M: usize>(prefix: [Tag; M]) -> Self {
+        assert!(M <= N, "tag path has too many segments");
+
+        let mut tags = [EMPTY; N];
+
         let mut i = 0;
         while i < M {
+            let tag = prefix[i];
+
             assert!(
-                prefix[i].hash() != ANY.hash(),
-                "tag paths may not contain wildcards"
+                tag.hash() != ANY.hash(),
+                "tag path may not contain wildcards"
             );
+            assert!(
+                i == 0 || prefix[i - 1].hash() != EMPTY.hash() || tag.hash() == EMPTY.hash(),
+                "tag path has an empty segment"
+            );
+
+            tags[i] = tag;
             i += 1;
         }
 
-        Self(copy_prefix(prefix))
+        Self(tags)
     }
 
     pub fn matches(&self, pattern: impl AsTagPattern<N>) -> bool {
         let pattern = pattern.as_pattern();
-        for (&v, &p) in self.0.iter().zip(&pattern.0) {
-            match p {
-                NONE => return true,
-                ANY if v != NONE => continue,
-                _ if v == p => continue,
-                _ => return false,
-            }
-        }
-        true
+        self.0
+            .iter()
+            .zip(&pattern.0)
+            .all(|(v, p)| *p == EMPTY || v.matches_tag(p))
     }
 
     pub fn matches_exact(&self, pattern: impl AsTagPattern<N>) -> bool {
         let pattern = pattern.as_pattern();
-        self.0.iter().zip(&pattern.0).all(|(&v, &p)| match p {
-            ANY => v != NONE,
-            _ => v == p,
-        })
+        self.0
+            .iter()
+            .zip(&pattern.0)
+            .all(|(v, p)| v == p || v.matches_tag(p))
     }
 
     pub fn pretty_name(&self) -> String {
@@ -124,7 +126,7 @@ pub struct TagPattern<const N: usize>([Tag; N]);
 
 impl<const N: usize> Default for TagPattern<N> {
     fn default() -> Self {
-        Self([NONE; N])
+        Self([EMPTY; N])
     }
 }
 
@@ -154,12 +156,29 @@ impl<const N: usize> AsRef<TagPattern<N>> for TagPattern<N> {
 
 impl<const N: usize> TagPattern<N> {
     // TODO: Proper error handling
-    pub fn from_str(pattern: &str) -> Self {
-        Self(parse(pattern))
+    pub fn from_str(str: &str) -> Self {
+        Self::from_tags(parse::<N>(str))
     }
 
     pub const fn from_tags<const M: usize>(prefix: [Tag; M]) -> Self {
-        Self(copy_prefix(prefix))
+        assert!(M <= N, "tag pattern has too many segments");
+
+        let mut tags = [EMPTY; N];
+
+        let mut i = 0;
+        while i < M {
+            let tag = prefix[i];
+
+            assert!(
+                i == 0 || prefix[i - 1].hash() != EMPTY.hash() || tag.hash() == EMPTY.hash(),
+                "tag pattern has an empty segment"
+            );
+
+            tags[i] = tag;
+            i += 1;
+        }
+
+        Self(tags)
     }
 
     /// Returns `true` if this pattern contains any `*` wildcards.
@@ -213,46 +232,32 @@ impl<const N: usize, T: AsTagPattern<N> + ?Sized> AsTagPattern<N> for &T {
     }
 }
 
-fn parse<const N: usize>(path: &str) -> [Tag; N] {
-    let mut tokens = path.split(".");
-    let mut tags = [NONE; N];
+/// Parses a `.`-separated path. The empty string is the empty path; otherwise, every segment must be non-empty.
+fn parse<const N: usize>(str: &str) -> [Tag; N] {
+    let mut tags = [EMPTY; N];
+    if str.is_empty() {
+        return tags;
+    }
+
+    let mut tokens = str.split(".");
     for i in 0..N {
         if let Some(token) = tokens.next() {
+            assert!(!token.is_empty(), "tag path has an empty segment");
             tags[i] = Tag::new(token);
         } else {
             break;
         }
     }
 
-    assert!(tokens.next().is_none());
-
-    tags
-}
-
-const fn copy_prefix<const N: usize, const M: usize>(prefix: [Tag; M]) -> [Tag; N] {
-    assert!(M <= N);
-
-    let mut tags = [NONE; N];
-    let mut i = 0;
-
-    // TODO: Handle `NONE` gaps
-    while i < M {
-        tags[i] = prefix[i];
-        i += 1;
-    }
+    assert!(tokens.next().is_none(), "tag path has too many segments");
 
     tags
 }
 
 fn pretty_name(tags: &[Tag]) -> String {
     tags.iter()
-        .filter_map(|tag| -> Option<Cow<'static, str>> {
-            match *tag {
-                NONE => None,
-                ANY => Some("*".into()),
-                t => Some(t.pretty_name()),
-            }
-        })
+        .take_while(|tag| **tag != EMPTY)
+        .map(|tag| -> Cow<'static, str> { tag.pretty_name() })
         .join(".")
 }
 
@@ -268,27 +273,83 @@ mod tests {
 
     #[test]
     fn path_pretty_name() {
+        assert_eq!(TagPath::<4>::from_str("").pretty_name(), "");
         assert_eq!(TagPath::<4>::from_str("A").pretty_name(), "A");
-        assert_eq!(TagPath::<4>::from_str("A.").pretty_name(), "A");
-        assert_eq!(TagPath::<4>::from_str("A..").pretty_name(), "A");
-        assert_eq!(TagPath::<4>::from_str("A...").pretty_name(), "A");
         assert_eq!(TagPath::<4>::from_str("A.B").pretty_name(), "A.B");
-        assert_eq!(TagPath::<4>::from_str("A.B.").pretty_name(), "A.B");
-        assert_eq!(TagPath::<4>::from_str("A.B..").pretty_name(), "A.B");
         assert_eq!(TagPath::<4>::from_str("A.B.C").pretty_name(), "A.B.C");
-        assert_eq!(TagPath::<4>::from_str("A.B.C.").pretty_name(), "A.B.C");
         assert_eq!(TagPath::<4>::from_str("A.B.C.D").pretty_name(), "A.B.C.D");
 
         assert_eq!(TagPattern::<4>::from_str("*").pretty_name(), "*");
-        assert_eq!(TagPattern::<4>::from_str("*.").pretty_name(), "*");
         assert_eq!(TagPattern::<4>::from_str("*.B").pretty_name(), "*.B");
         assert_eq!(TagPattern::<4>::from_str("A.B.*").pretty_name(), "A.B.*");
     }
 
     #[test]
-    #[should_panic]
+    fn path_from_str() {
+        assert_eq!(TagPath::<4>::from_str(""), TagPath::default());
+        assert_eq!(TagPath::<4>::from_str("A.B"), TagPath::from_tags([A, B]));
+        assert_eq!(
+            TagPath::<4>::from_tags([A, B, EMPTY]),
+            TagPath::from_tags([A, B])
+        );
+        assert_eq!(
+            TagPattern::<4>::from_str("A.*"),
+            TagPattern::from_tags([A, ANY])
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path may not contain wildcards")]
     fn path_rejects_wildcards() {
         TagPath::<4>::from_str("A.*");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_all_dots() {
+        TagPath::<4>::from_str("...");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_leading_dots() {
+        TagPath::<4>::from_str("..A");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_trailing_dots() {
+        TagPath::<4>::from_str("A.");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_inner_dots() {
+        TagPath::<4>::from_str("A..B");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has too many segments")]
+    fn path_rejects_too_many_segments() {
+        TagPath::<4>::from_str("A.B.C.D.E");
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_leading_gap() {
+        TagPath::<4>::from_tags([EMPTY, A]);
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn path_rejects_inner_gap() {
+        TagPath::<4>::from_tags([A, EMPTY, B]);
+    }
+
+    #[test]
+    #[should_panic(expected = "tag path has an empty segment")]
+    fn pattern_rejects_inner_gap() {
+        TagPattern::<4>::from_tags([ANY, EMPTY, A]);
     }
 
     #[test]
