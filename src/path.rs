@@ -226,6 +226,12 @@ impl<const N: usize> AsTagPattern<N> for String {
     }
 }
 
+impl<'a, const N: usize> AsTagPattern<N> for Cow<'a, TagPattern<N>> {
+    fn as_pattern(&self) -> Cow<'_, TagPattern<N>> {
+        self.clone()
+    }
+}
+
 impl<const N: usize, T: AsTagPattern<N> + ?Sized> AsTagPattern<N> for &T {
     fn as_pattern(&self) -> Cow<'_, TagPattern<N>> {
         (**self).as_pattern()
