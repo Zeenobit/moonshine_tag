@@ -37,6 +37,12 @@ use moonshine_util::prelude::*;
 pub use self::filter::*;
 pub use self::path::*;
 
+/// A wildcard [`Tag`] which matches any non-empty tag. See [`Tag::matches_tag`].
+pub const ANY: Tag = Tag::new("*");
+
+/// An empty [`Tag`] which matches nothing, not even itself. See [`Tag::matches_tag`].
+pub const EMPTY: Tag = Tag::new("");
+
 /// A [`Plugin`] required to register tag related types for reflection.
 pub struct TagPlugin;
 
@@ -142,13 +148,36 @@ impl Tag {
     pub fn matches(&self, filter: &TagFilter) -> bool {
         use TagFilter::*;
         match filter {
-            Equal(a) => a.iter().exactly_one().is_ok_and(|tag| tag == *self),
-            AllOf(a) => a.is_empty() || a.iter().exactly_one().is_ok_and(|tag| tag == *self),
-            AnyOf(a) => a.contains(*self),
+            Equal(a) => a
+                .iter()
+                .exactly_one()
+                .is_ok_and(|tag| tag.matches_tag(self)),
+            AllOf(a) => {
+                a.is_empty()
+                    || a.iter()
+                        .exactly_one()
+                        .is_ok_and(|tag| tag.matches_tag(self))
+            }
+            AnyOf(a) => a.iter().any(|tag| tag.matches_tag(self)),
             And(a, b) => self.matches(a) && self.matches(b),
             Or(a, b) => self.matches(a) || self.matches(b),
             Not(a) => !self.matches(a),
         }
+    }
+
+    /// Returns `true` if this tag matches another tag, accounting for [`ANY`] and [`EMPTY`].
+    ///
+    /// Unlike `==`, which compares hashes exactly:
+    /// - [`EMPTY`] matches nothing, not even itself.
+    /// - [`ANY`] matches any non-empty tag, including itself.
+    pub const fn matches_tag(&self, other: &Self) -> bool {
+        const EMPTY: u64 = crate::EMPTY.hash();
+        const ANY: u64 = crate::ANY.hash();
+
+        let a = self.hash();
+        let b = other.hash();
+
+        a != EMPTY && b != EMPTY && (a == ANY || b == ANY || a == b)
     }
 
     /// Resolves the name of this tag if it has been defined using the `tags!` macro.
@@ -161,6 +190,12 @@ impl Tag {
     ///
     /// Tags must be defined using the [`tags!`] macro to be registered.
     pub fn resolve_name(&self) -> Option<&'static str> {
+        if *self == EMPTY {
+            return Some("");
+        } else if *self == ANY {
+            return Some("*");
+        }
+
         TagMeta::iter()
             .find(|meta| meta.tag == *self)
             .map(|meta| meta.name)
@@ -759,6 +794,39 @@ mod tests {
 
     pub fn matches(tags: impl Into<Tags>, filter: &TagFilter) -> bool {
         tags.into().matches(filter)
+    }
+
+    #[test]
+    fn match_any_none() {
+        assert!(ANY == ANY);
+        assert!(EMPTY == EMPTY);
+        assert!(ANY != EMPTY);
+        assert!(ANY != A);
+
+        assert!(ANY.matches_tag(&ANY));
+        assert!(ANY.matches_tag(&A));
+        assert!(A.matches_tag(&ANY));
+        assert!(A.matches_tag(&A));
+        assert!(!A.matches_tag(&B));
+        assert!(!ANY.matches_tag(&EMPTY));
+        assert!(!EMPTY.matches_tag(&ANY));
+        assert!(!EMPTY.matches_tag(&EMPTY));
+        assert!(!EMPTY.matches_tag(&A));
+
+        assert!(ANY.matches(&tag_filter!(ANY)));
+        assert!(ANY.matches(&tag_filter!([ANY])));
+        assert!(ANY.matches(&tag_filter!([ANY, ANY])));
+        assert!(ANY.matches(&tag_filter!([A])));
+
+        assert!(!ANY.matches(&tag_filter!([])));
+        assert!(!ANY.matches(&tag_filter!([EMPTY])));
+        assert!(!ANY.matches(&tag_filter!([A, B])));
+
+        assert!(!EMPTY.matches(&tag_filter!(EMPTY)));
+        assert!(!EMPTY.matches(&tag_filter!(ANY)));
+        assert!(!EMPTY.matches(&tag_filter!([EMPTY])));
+        assert!(!EMPTY.matches(&tag_filter!([EMPTY, EMPTY])));
+        assert!(!EMPTY.matches(&tag_filter!([A])));
     }
 
     #[test]
