@@ -385,6 +385,94 @@ mod tests {
     }
 
     #[test]
+    #[allow(non_snake_case)]
+    fn match_path_inner_wildcards() {
+        // Paths (x = empty)
+        let axxx = TagPath::<4>::from_str("A");
+        let abxx = TagPath::<4>::from_str("A.B");
+        let bxxx = TagPath::<4>::from_str("B");
+        let cbxx = TagPath::<4>::from_str("C.B");
+        let abcx = TagPath::<4>::from_str("A.B.C");
+        let abdx = TagPath::<4>::from_str("A.B.D");
+        let adcx = TagPath::<4>::from_str("A.D.C");
+        let bacx = TagPath::<4>::from_str("B.A.C");
+        let abcc = TagPath::<4>::from_str("A.B.C.C");
+        let abcd = TagPath::<4>::from_str("A.B.C.D");
+        let abdd = TagPath::<4>::from_str("A.B.D.D");
+        let adcb = TagPath::<4>::from_str("A.D.C.B");
+
+        // Patterns (_ = wildcard)
+        let _bxx = TagPattern::<4>::from_str("*.B");
+        let a_cx = TagPattern::<4>::from_str("A.*.C");
+        let __cx = TagPattern::<4>::from_str("*.*.C");
+        let a__d = TagPattern::<4>::from_str("A.*.*.D");
+        let ab_d = TagPattern::<4>::from_str("A.B.*.D");
+
+        assert!(abxx.matches(&_bxx));
+        assert!(cbxx.matches(&_bxx));
+        assert!(abcd.matches(&_bxx));
+        assert!(!bxxx.matches(&_bxx));
+        assert!(!adcx.matches(&_bxx));
+
+        assert!(abcx.matches(&a_cx));
+        assert!(adcx.matches(&a_cx));
+        assert!(abcd.matches(&a_cx));
+        assert!(adcb.matches(&a_cx));
+        assert!(!axxx.matches(&a_cx));
+        assert!(!abxx.matches(&a_cx));
+        assert!(!abdx.matches(&a_cx));
+        assert!(!bacx.matches(&a_cx));
+
+        assert!(abcx.matches(&__cx));
+        assert!(adcx.matches(&__cx));
+        assert!(bacx.matches(&__cx));
+        assert!(abcd.matches(&__cx));
+        assert!(!abxx.matches(&__cx));
+        assert!(!cbxx.matches(&__cx));
+        assert!(!abdx.matches(&__cx));
+
+        assert!(abcd.matches(&a__d));
+        assert!(abdd.matches(&a__d));
+        assert!(!abcx.matches(&a__d));
+        assert!(!abcc.matches(&a__d));
+        assert!(!adcb.matches(&a__d));
+
+        assert!(abcd.matches(&ab_d));
+        assert!(abdd.matches(&ab_d));
+        assert!(!abcx.matches(&ab_d));
+        assert!(!abcc.matches(&ab_d));
+        assert!(!adcb.matches(&ab_d));
+
+        assert!(abxx.matches_exact(&_bxx));
+        assert!(cbxx.matches_exact(&_bxx));
+        assert!(!bxxx.matches_exact(&_bxx));
+        assert!(!abcd.matches_exact(&_bxx));
+
+        assert!(abcx.matches_exact(&a_cx));
+        assert!(adcx.matches_exact(&a_cx));
+        assert!(!abxx.matches_exact(&a_cx));
+        assert!(!abdx.matches_exact(&a_cx));
+        assert!(!abcd.matches_exact(&a_cx));
+        assert!(!adcb.matches_exact(&a_cx));
+
+        assert!(abcx.matches_exact(&__cx));
+        assert!(adcx.matches_exact(&__cx));
+        assert!(bacx.matches_exact(&__cx));
+        assert!(!abxx.matches_exact(&__cx));
+        assert!(!abcd.matches_exact(&__cx));
+
+        assert!(abcd.matches_exact(&a__d));
+        assert!(abdd.matches_exact(&a__d));
+        assert!(!abcx.matches_exact(&a__d));
+        assert!(!adcb.matches_exact(&a__d));
+
+        assert!(abcd.matches_exact(&ab_d));
+        assert!(abdd.matches_exact(&ab_d));
+        assert!(!abcc.matches_exact(&ab_d));
+        assert!(!abcx.matches_exact(&ab_d));
+    }
+
+    #[test]
     fn match_path_inputs() {
         let path = TagPath::<4>::from_str("A.B.C");
         let pattern = TagPattern::<4>::from_str("A.*");
