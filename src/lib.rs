@@ -5,7 +5,9 @@
 pub mod prelude {
     //! Prelude module to import the most essential types and traits.
 
-    pub use crate::{tag_filter, tags, Tag, TagFilter, TagPath, TagPlugin, Tags};
+    pub use crate::{
+        tag_filter, tags, AsTagPattern, Tag, TagFilter, TagPath, TagPattern, TagPlugin, Tags,
+    };
 
     pub use crate::{ComponentTags, WithTags};
 }
