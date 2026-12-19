@@ -186,6 +186,22 @@ impl<const N: usize> TagPattern<N> {
         self.0.iter().any(|t| *t == ANY)
     }
 
+    pub fn matches(&self, pattern: impl AsTagPattern<N>) -> bool {
+        let pattern = pattern.as_pattern();
+        self.0
+            .iter()
+            .zip(&pattern.0)
+            .all(|(v, p)| *p == EMPTY || v.matches_tag(p))
+    }
+
+    pub fn matches_exact(&self, pattern: impl AsTagPattern<N>) -> bool {
+        let pattern = pattern.as_pattern();
+        self.0
+            .iter()
+            .zip(&pattern.0)
+            .all(|(v, p)| v == p || v.matches_tag(p))
+    }
+
     /// Returns this pattern as a [`TagPath`] if it contains no wildcards.
     pub fn to_path(&self) -> Option<TagPath<N>> {
         (!self.has_wildcards()).then_some(TagPath(self.0))
