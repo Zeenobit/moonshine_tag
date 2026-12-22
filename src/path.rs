@@ -1,9 +1,10 @@
 use std::borrow::Cow;
+use std::fmt::{self, Display};
 
 use bevy_reflect::Reflect;
 use itertools::Itertools;
 
-use crate::{Tag, TagNames, ANY, EMPTY};
+use crate::{Tag, ANY, EMPTY};
 
 /// A hierarchical sequence of up to `N` [`Tag`] segments, loosely inspired by [Unreal Gameplay Tags].
 ///
@@ -28,6 +29,8 @@ use crate::{Tag, TagNames, ANY, EMPTY};
 #[repr(transparent)]
 pub struct TagPath<const N: usize>([Tag; N]);
 
+// TODO: Serialization
+
 impl<const N: usize> Default for TagPath<N> {
     fn default() -> Self {
         Self([EMPTY; N])
@@ -50,6 +53,18 @@ impl<const N: usize> AsRef<TagPattern<N>> for TagPath<N> {
     fn as_ref(&self) -> &TagPattern<N> {
         // SAFETY: Both types are `repr(transparent)` over `[Tag; N]`, and every valid path is a valid pattern.
         unsafe { &*(self as *const Self as *const TagPattern<N>) }
+    }
+}
+
+impl<const N: usize> Display for TagPath<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut name = self.pretty_name_cached();
+
+        if name.is_empty() {
+            name = "< EMPTY >".into()
+        }
+
+        f.pad(&name)
     }
 }
 
@@ -103,6 +118,10 @@ impl<const N: usize> TagPath<N> {
     pub fn pretty_name(&self) -> String {
         pretty_name(&self.0)
     }
+
+    pub fn pretty_name_cached(&self) -> String {
+        pretty_name_cached(&self.0)
+    }
 }
 
 /// A [`TagPath`] which may contain `*` wildcards, used to match paths.
@@ -123,6 +142,8 @@ impl<const N: usize> TagPath<N> {
 #[reflect(Hash, PartialEq)]
 #[repr(transparent)]
 pub struct TagPattern<const N: usize>([Tag; N]);
+
+// TODO: Serialization
 
 impl<const N: usize> Default for TagPattern<N> {
     fn default() -> Self {
@@ -151,6 +172,18 @@ impl<const N: usize> From<TagPath<N>> for TagPattern<N> {
 impl<const N: usize> AsRef<TagPattern<N>> for TagPattern<N> {
     fn as_ref(&self) -> &TagPattern<N> {
         self
+    }
+}
+
+impl<const N: usize> Display for TagPattern<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut name = self.pretty_name_cached();
+
+        if name.is_empty() {
+            name = "< EMPTY >".into()
+        }
+
+        f.pad(&name)
     }
 }
 
@@ -209,6 +242,10 @@ impl<const N: usize> TagPattern<N> {
 
     pub fn pretty_name(&self) -> String {
         pretty_name(&self.0)
+    }
+
+    pub fn pretty_name_cached(&self) -> String {
+        pretty_name_cached(&self.0)
     }
 }
 
@@ -280,6 +317,13 @@ fn pretty_name(tags: &[Tag]) -> String {
     tags.iter()
         .take_while(|tag| **tag != EMPTY)
         .map(|tag| -> Cow<'static, str> { tag.pretty_name() })
+        .join(".")
+}
+
+fn pretty_name_cached(tags: &[Tag]) -> String {
+    tags.iter()
+        .take_while(|tag| **tag != EMPTY)
+        .map(|tag| -> Cow<'static, str> { tag.pretty_name_cached() })
         .join(".")
 }
 
@@ -369,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "tag path has an empty segment")]
+    #[should_panic(expected = "tag pattern has an empty segment")]
     fn pattern_rejects_inner_gap() {
         TagPattern::<4>::from_tags([ANY, EMPTY, A]);
     }
@@ -568,5 +612,12 @@ mod tests {
         assert!(path.matches(&path));
         assert!(path.matches(pattern));
         assert!(path.matches(&pattern));
+    }
+
+    #[test]
+    fn display_uses_registered_names() {
+        assert_eq!(A.to_string(), "A");
+        assert_eq!(TagPattern::<3>::from_str("A.*").to_string(), "A.*");
+        assert_eq!(TagPath::<3>::default().to_string(), "< EMPTY >");
     }
 }

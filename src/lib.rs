@@ -18,7 +18,7 @@ mod path;
 pub extern crate inventory;
 
 use std::borrow::Cow;
-use std::fmt;
+use std::fmt::{self, Debug, Display};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
@@ -89,7 +89,7 @@ macro_rules! tags {
 ///
 /// # Usage
 ///
-/// A tag is a hashed representation of some string key. Two tags are equal if their hash values are equal.
+/// A tag is a hashed representation of some string key (i.e. its name). Two tags are equal if their hash values are equal.
 ///
 /// Tags are defined to be very cheap to create, copy, and compare. However, they do not guarantee uniqueness.
 /// In most application domains, the chance of tag collision within a single subsystem is very low.
@@ -105,6 +105,30 @@ macro_rules! tags {
 /// assert_eq!(A, A);
 /// assert_ne!(A, B);
 /// ```
+///
+/// # String Representation
+///
+/// The string representation of a tag (i.e. its name) is never stored in memory unless required.
+/// You may use any of the following ways to present a [`Tag`] as a [`String`]:
+///
+/// - [`pretty_hash`](Tag::pretty_hash) displays the tag as a base31 string number.
+///   This is very cheap and useful if you only need to differentiate tags in a text format.
+/// - [`resolve_name`](Tag::resolve_name)
+///   This is expensive and only works if the tag is defined using the [`tags!`] macro.
+/// - [`pretty_name`](Tag::pretty_name)
+///   This calls [`resolve_name`](Tag::resolve_name), and falls back to [`pretty_hash`](Tag::pretty_hash) on failure.
+///   This is expensive, but it is guaranteed to return the best possible human-friendly output.
+/// - [`pretty_name_cached`](Tag::pretty_name_cached)
+///   This tries to recover the name from the global name cache, which lazily invokes the cache generation on first call.
+///   It is much more expensive on first call, but very cheap on subsequent calls.
+///   It also loads all available tag names into memory, which may be a concern if you have a large number of registered tags.
+///
+/// ## ⚠️ Warning
+///
+/// Never serialize the string representation of a [`Tag`].
+/// The output of these functions is not guaranteed to deserialize back into the original tag.
+/// Instead, serialize the tag directly and enable "pretty-serde" feature for human-friendly serialization.
+///
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Reflect)]
 #[cfg_attr(not(feature = "pretty-serde"), derive(Serialize, Deserialize))]
 #[reflect(Hash, PartialEq)]
@@ -207,13 +231,39 @@ impl Tag {
     /// Use this when you just want to display the most human-friendly format of the tag and
     /// do not care for handling any errors due to unregistered tags.
     ///
+    /// If performance is a concern, consider using [`pretty_hash`](Tag::pretty_hash) or cache the result of this function.
+    /// See [`iter_names`](Tag::iter_names) for an iterator over all registered tag names.
+    ///
     /// See:
     /// - [`Tag::resolve_name`]
     /// - [`Tag::pretty_hash`]
+    /// - [`Tag::pretty_name_cached`]
     pub fn pretty_name(&self) -> Cow<'static, str> {
         self.resolve_name()
             .map(|name| name.into())
             .unwrap_or_else(|| self.pretty_hash().into())
+    }
+
+    /// Returns the name of this tag if it has been defined using the `tags!` macro from the global [`TagNames`] cache.
+    /// Otherwise, it returns the [`pretty_hash`](Tag::pretty_hash) as a fallback.
+    ///
+    /// Use this when you just want to display the most human-friendly format of the tag and
+    /// do not care for handling any errors due to unregistered tags.
+    ///
+    /// Because this function invokes the global cache, it is always relatively expensive the first time
+    /// it is called and incurs some memory cost.
+    /// However, it is much faster than [`pretty_name`](Tag::pretty_name) for all subsequent calls.
+    ///
+    /// See:
+    /// - [`Tag::resolve_name`]
+    /// - [`Tag::pretty_hash`]
+    /// - [`Tag::pretty_name`]
+    pub fn pretty_name_cached(&self) -> Cow<'static, str> {
+        if let Some(name) = TagNames::global().get_cached(*self) {
+            return name;
+        }
+
+        self.pretty_hash().into()
     }
 
     /// Returns an iterator over all registered tag names.
@@ -224,9 +274,15 @@ impl Tag {
     }
 }
 
-impl fmt::Debug for Tag {
+impl Debug for Tag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Tag({})", self.0)
+    }
+}
+
+impl Display for Tag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.pretty_name_cached())
     }
 }
 
@@ -354,6 +410,11 @@ impl TagNames {
     /// ```
     pub fn generate() -> Self {
         let mut inner = HashMap::new();
+
+        // Special Tags:
+        inner.insert(ANY, "*".into());
+        inner.insert(EMPTY, "".into());
+
         for &TagMeta { tag, name } in TagMeta::iter() {
             inner.insert(tag, name.into());
         }
